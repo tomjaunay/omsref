@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabase } from '@/lib/auth'
-import { parseGentuCSV } from '@/lib/data'
+import { parseGentuCSV, BUCKET_RE } from '@/lib/data'
 
 export async function POST(req: NextRequest) {
   try {
@@ -26,8 +26,8 @@ export async function POST(req: NextRequest) {
       ? body.practiceId
       : profile.practice_id
 
-    if (!period || !/^\d{4}Q[1-4]$/.test(period)) {
-      return NextResponse.json({ error: 'Invalid period format' }, { status: 400 })
+    if (!period || !BUCKET_RE.test(period)) {
+      return NextResponse.json({ error: 'Invalid period: use the end month of the 3-month period, e.g. 2026-11' }, { status: 400 })
     }
 
     const rows = parseGentuCSV(csvText)

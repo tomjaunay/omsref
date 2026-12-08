@@ -84,14 +84,86 @@ export const fmtK = (v: number) =>
 export const complexity = (refs: number, inc: number) =>
   refs > 0 ? Math.round(inc / refs) : 0
 
+// ── Rolling 3-month periods ──────────────────────────────────────────────────
+// A period is the 3 months ending in the month named by its key: '2026-11' = Sep–Nov 2026.
+// Labels shown to users are relative to the newest stored period: Current, Q-1, Q-2 ...
+// Legacy calendar-quarter keys ('2026Q3') are still read: they map to the quarter's last month.
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+export const BUCKET_RE = /^\d{4}-(0[1-9]|1[0-2])$/
+
+/** Absolute month index (year*12 + month0) of a period's end month, or null if unrecognised. */
+export function periodEndIndex(key: string): number | null {
+  let m = key.match(/^(\d{4})-(0[1-9]|1[0-2])$/)
+  if (m) return parseInt(m[1]) * 12 + parseInt(m[2]) - 1
+  m = key.match(/^(\d{4})Q([1-4])$/)
+  if (m) return parseInt(m[1]) * 12 + parseInt(m[2]) * 3 - 1
+  return null
+}
+
+export function periodKeyFromIndex(idx: number): string {
+  return `${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, '0')}`
+}
+
+/** Normalise any stored period key to the rolling 'YYYY-MM' form (legacy quarters become their last month). */
+export function normalisePeriod(key: string): string {
+  const i = periodEndIndex(key)
+  return i === null ? key : periodKeyFromIndex(i)
+}
+
+/** The 3-month period n steps (of 3 months) after `key`; negative n goes back. */
+export function addPeriods(key: string, n: number): string {
+  const i = periodEndIndex(key)
+  return i === null ? key : periodKeyFromIndex(i + n * 3)
+}
+
+/** Newest complete rolling period as of `now`: the 3 months ending last month. */
+export function latestCompletePeriod(now = new Date()): string {
+  return periodKeyFromIndex(now.getFullYear() * 12 + now.getMonth() - 1)
+}
+
+export function periodRange(key: string): { start: string; end: string } | null {
+  const e = periodEndIndex(key)
+  if (e === null) return null
+  const s = e - 2
+  const ey = Math.floor(e / 12), em = e % 12
+  const lastDay = new Date(Date.UTC(ey, em + 1, 0)).getUTCDate()
+  const iso = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+  return { start: iso(Math.floor(s / 12), s % 12, 1), end: iso(ey, em, lastDay) }
+}
+
+/** e.g. 'Sep–Nov 2026' (or 'Nov 2025–Jan 2026' across a year end). */
+export function periodMonths(key: string): string {
+  const e = periodEndIndex(key)
+  if (e === null) return key
+  const s = e - 2
+  const sy = Math.floor(s / 12), ey = Math.floor(e / 12)
+  return sy === ey
+    ? `${MONTHS[s % 12]}–${MONTHS[e % 12]} ${ey}`
+    : `${MONTHS[s % 12]} ${sy}–${MONTHS[e % 12]} ${ey}`
+}
+
+/** Relative label against the newest period: 'Current', 'Q-1', 'Q-2' ... Falls back to the key. */
+export function periodLabel(key: string, latestKey: string): string {
+  const a = periodEndIndex(key), b = periodEndIndex(latestKey)
+  if (a === null || b === null) return key
+  const d = (b - a) / 3
+  if (!Number.isInteger(d) || d < 0) return periodMonths(key)
+  return d === 0 ? 'Current' : `Q-${d}`
+}
+
+/** The stored-grid period containing `isoDate`, using `anchorKey` to fix the 3-month grid. */
+export function periodOfDate(isoDate: string, anchorKey: string): string {
+  const d = new Date(isoDate)
+  const m = d.getFullYear() * 12 + d.getMonth()
+  const a = periodEndIndex(anchorKey) ?? m
+  const off = (((a - m) % 3) + 3) % 3 // months from m up to the end month of its bucket
+  return periodKeyFromIndex(m + off)
+}
+
 export function sortPeriods(arr: string[]): string[] {
-  return [...arr].sort((a, b) => {
-    const pv = (s: string) => {
-      const m = s.match(/^(\d{4})Q([1-4])$/)
-      return m ? parseInt(m[1]) * 10 + parseInt(m[2]) : 0
-    }
-    return pv(a) - pv(b)
-  })
+  return [...arr].sort((a, b) => (periodEndIndex(a) ?? 0) - (periodEndIndex(b) ?? 0))
 }
 
 export function metricVal(metric: Metric, refs: number, inc: number): number {

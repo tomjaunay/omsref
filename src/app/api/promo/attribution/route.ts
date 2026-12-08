@@ -1,22 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabase } from '@/lib/auth'
 import { fetchAll } from '@/lib/fetchAll'
-
-function dateToQuarter(dateStr: string): string {
-  const d = new Date(dateStr)
-  const q = Math.ceil((d.getMonth() + 1) / 3)
-  return `${d.getFullYear()}Q${q}`
-}
-
-function addQuarters(qStr: string, n: number): string {
-  const match = qStr.match(/^(\d{4})Q([1-4])$/)
-  if (!match) return qStr
-  let year = parseInt(match[1])
-  let q = parseInt(match[2]) + n
-  while (q > 4) { q -= 4; year++ }
-  while (q < 1) { q += 4; year-- }
-  return `${year}Q${q}`
-}
+import { normalisePeriod, addPeriods, periodOfDate, periodMonths, sortPeriods } from '@/lib/data'
 
 export async function POST(req: NextRequest) {
   try {
@@ -56,7 +41,11 @@ export async function POST(req: NextRequest) {
 
     // Build referral lookup: practice name → period → { refs, income }
     const refLookup: Record<string, Record<string, { refs: number; income: number }>> = {}
-    for (const r of referralRows ?? []) {
+    // Period keys are normalised to rolling 'YYYY-MM' (end month); events map onto the stored 3-month grid
+    const storedKeys = sortPeriods([...new Set((referralRows ?? []).map(r => normalisePeriod(r.period)))])
+    const anchor = storedKeys[storedKeys.length - 1] ?? ''
+    for (const raw of referralRows ?? []) {
+      const r = { ...raw, period: normalisePeriod(raw.period) }
       const key = r.practice.toLowerCase().trim()
       if (!refLookup[key]) refLookup[key] = {}
       if (!refLookup[key][r.period]) refLookup[key][r.period] = { refs: 0, income: 0 }
@@ -66,9 +55,9 @@ export async function POST(req: NextRequest) {
 
     // For each event, find matching practice and compute lag response
     const attribution = (events ?? []).map(event => {
-      const eventQuarter = dateToQuarter(event.date)
-      const q1 = addQuarters(eventQuarter, 1)
-      const q2 = addQuarters(eventQuarter, 2)
+      const eventQuarter = anchor ? periodOfDate(event.date, anchor) : ''
+      const q1 = addPeriods(eventQuarter, 1)
+      const q2 = addPeriods(eventQuarter, 2)
 
       // Fuzzy match practice name
       const targetLower = event.practice_target.toLowerCase().trim()
@@ -101,7 +90,7 @@ export async function POST(req: NextRequest) {
       return {
         id: event.id,
         date: event.date,
-        quarter: eventQuarter,
+        quarter: eventQuarter ? periodMonths(eventQuarter) : '',
         activity_type: event.activity_type,
         practice_target: event.practice_target,
         notes: event.notes,
@@ -109,8 +98,8 @@ export async function POST(req: NextRequest) {
         refsAtEvent,
         refsQ1,
         refsQ2,
-        q1Label: q1,
-        q2Label: q2,
+        q1Label: periodMonths(q1),
+        q2Label: periodMonths(q2),
         response,
       }
     })

@@ -13,7 +13,7 @@
 //     quarter in one go. Same report, same columns, just re-run per quarter.
 //  The report is already aggregated per referrer — no patient-level data is involved.
 
-export const GENTU_FIRST_QUARTER = '2022Q3' // Gentu data begins 19/09/2022
+export const GENTU_FIRST_QUARTER = '2022-11' // Gentu data begins 19/09/2022: first complete 3-month period ends Nov 2022
 
 function source(omsOrigin: string, query: string): string {
   return `(() => {
@@ -34,7 +34,7 @@ function source(omsOrigin: string, query: string): string {
   const btns = document.createElement('div');
   btns.style.cssText = 'margin-top:8px;display:flex;gap:6px;flex-wrap:wrap';
   const mk = (t, primary) => { const b = document.createElement('button'); b.textContent = t; b.style.cssText = 'border-radius:6px;padding:3px 10px;cursor:pointer;font:12px system-ui;' + (primary ? 'background:#2e8b57;color:#fff;border:none' : 'background:transparent;color:#bbb;border:1px solid #555'); return b; };
-  const allBtn = mk('Pull every quarter', true); allBtn.style.display = 'none';
+  const allBtn = mk('Pull rolling 3-month periods', true); allBtn.style.display = 'none';
   const close = mk('Stop', false);
   btns.append(allBtn, close); box.append(msg, btns); document.body.appendChild(box);
   const say = t => { msg.innerHTML = '<b>omsref</b> — ' + t; };
@@ -46,10 +46,13 @@ function source(omsOrigin: string, query: string): string {
   const findDates = s => { const out = []; let m; DATE_RX.lastIndex = 0; while ((m = DATE_RX.exec(s))) { out.push(m[1] ? { raw: m[0], d: new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])), iso: true } : { raw: m[0], d: new Date(Date.UTC(+m[6], +m[5] - 1, +m[4])), iso: false, padded: m[4].length === 2 }); } return out; };
   const fmtLike = (tok, d) => tok.iso ? d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate())
     : (tok.padded ? pad(d.getUTCDate()) + '/' + pad(d.getUTCMonth() + 1) : d.getUTCDate() + '/' + (d.getUTCMonth() + 1)) + '/' + d.getUTCFullYear();
-  const qOf = d => d.getUTCFullYear() + 'Q' + (Math.floor(d.getUTCMonth() / 3) + 1);
-  const qBounds = q => { const y = +q.slice(0, 4), i = +q.slice(5) - 1; return [new Date(Date.UTC(y, i * 3, 1)), new Date(Date.UTC(y, i * 3 + 3, 0))]; };
-  const quartersTo = last => { const out = []; let y = +FIRST.slice(0, 4), i = +FIRST.slice(5); while (y + 'Q' + i <= last) { out.push(y + 'Q' + i); i++; if (i > 4) { i = 1; y++; } } return out; };
-  const lastComplete = () => { const n = new Date(); const i = Math.floor(n.getMonth() / 3); return i === 0 ? (n.getFullYear() - 1) + 'Q4' : n.getFullYear() + 'Q' + i; };
+  // Rolling 3-month periods, keyed by END month (YYYY-MM): '2026-11' = Sep-Nov 2026
+  const idxOf = k => +k.slice(0, 4) * 12 + (+k.slice(5, 7) - 1);
+  const keyOf = i => Math.floor(i / 12) + '-' + pad((i % 12) + 1);
+  const qOf = d => keyOf(d.getUTCFullYear() * 12 + d.getUTCMonth());
+  const qBounds = q => { const e = idxOf(q); return [new Date(Date.UTC(Math.floor((e - 2) / 12), (e - 2) % 12, 1)), new Date(Date.UTC(Math.floor(e / 12), e % 12 + 1, 0))]; };
+  const quartersTo = last => { const out = []; for (let i = idxOf(last); i >= idxOf(FIRST); i -= 3) out.unshift(keyOf(i)); return out; };
+  const lastComplete = () => { const n = new Date(); return keyOf(n.getFullYear() * 12 + n.getMonth() - 1); };
   const rangeInfo = req => {
     if (!req) return null;
     const text = decodeURIComponent(req.url) + ' ' + (typeof req.body === 'string' ? decodeURIComponent(req.body) : '');
@@ -61,8 +64,8 @@ function source(omsOrigin: string, query: string): string {
   const swap = (s, from, to) => s.split(from).join(to).split(encodeURIComponent(from)).join(encodeURIComponent(to));
   const periodFor = info => {
     if (!info) return null;
-    const [a, b] = qBounds(qOf(info.start.d));
-    return info.start.d.getTime() === a.getTime() && info.end.d.getTime() === b.getTime() ? qOf(info.start.d) : null;
+    const [a, b] = qBounds(qOf(info.end.d));
+    return info.start.d.getTime() === a.getTime() && info.end.d.getTime() === b.getTime() ? qOf(info.end.d) : null;
   };
 
   let template = null;
@@ -78,7 +81,7 @@ function source(omsOrigin: string, query: string): string {
     try {
       post({ csv: text, how, period: periodFor(info), range: info ? [info.start.raw, info.end.raw] : null });
       say('export captured and sent to the omsref window (' + (text.split(/\\r?\\n/).length - 1) + ' rows).' +
-        (template ? ' To rebuild everything, click <b>Pull every quarter</b>.' : (how === 'blob' ? ' This export is built inside the browser, so other quarters can’t be re-run automatically — export each quarter in turn.' : '')));
+        (template ? ' To rebuild everything, click <b>Pull rolling 3-month periods</b>.' : (how === 'blob' ? ' This export is built inside the browser, so other quarters can’t be re-run automatically — export each quarter in turn.' : '')));
     } catch (e) {
       say('captured, but the browser blocked sending it. Drop the downloaded CSV into the omsref window instead.');
     }
@@ -90,7 +93,9 @@ function source(omsOrigin: string, query: string): string {
   allBtn.onclick = async () => {
     if (!template || running) return;
     const info = rangeInfo(template); if (!info) return;
-    const qs = quartersTo(lastComplete());
+    const nAsk = parseInt(window.prompt('How many 3-month periods to pull (newest first, ending last full month)?', '7') || '', 10);
+    if (!nAsk || nAsk < 1) return;
+    const qs = quartersTo(lastComplete()).slice(-nAsk);
     running = true; allBtn.disabled = true;
     post({ batchStart: qs.length });
     let ok = 0, empty = 0, fail = 0;

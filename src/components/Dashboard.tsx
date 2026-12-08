@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import AskClaude from './AskClaude'
 import ReviewsTab from './ReviewsTab'
 import GentuPullCard from './GentuPullCard'
+import RefreshAllCard from './RefreshAllCard'
 import ScrollX, { stickyCol } from './ScrollX'
 import PromoTab from './PromoTab'
 import Sparkline from './Sparkline'
@@ -12,7 +13,7 @@ import { createBrowserSupabase } from '@/lib/supabase'
 import {
   type RawRow, type Metric, type DashTab, type SortDir, type SortOption,
   PRAC_SORTS, DENT_SORTS, TREND_BANDS,
-  fmt$, fmtK, complexity, sortPeriods,
+  fmt$, fmtK, complexity, sortPeriods, periodLabel, periodMonths, BUCKET_RE, latestCompletePeriod,
   buildPracticeTable, buildDentistTable,
   metricVal, metricFmt, metricLabel,
   buildClaudeContext,
@@ -74,7 +75,7 @@ function UploadTab({
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const valid = /^\d{4}Q[1-4]$/.test(period) && !!file
+  const valid = BUCKET_RE.test(period) && !!file
 
   async function doUpload() {
     if (!valid) return
@@ -89,7 +90,7 @@ function UploadTab({
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Upload failed')
-      setMsg({ type: 'success', text: `${period} saved — ${data.referrers} referrers, ${data.referrals} referrals, ${fmt$(data.income)} income.` })
+      setMsg({ type: 'success', text: `${periodMonths(period)} saved — ${data.referrers} referrers, ${data.referrals} referrals, ${fmt$(data.income)} income.` })
       setPeriod('')
       setFile(null)
       if (fileRef.current) fileRef.current.value = ''
@@ -102,23 +103,24 @@ function UploadTab({
 
   return (
     <div style={{ maxWidth: 520 }}>
+      <RefreshAllCard practiceId={practiceId} onSuccess={onSuccess} />
       <GentuPullCard practiceId={practiceId} />
       <div style={{ marginBottom: 22 }}>
-        <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 5 }}>Upload quarterly report</div>
+        <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 5 }}>Upload one 3-month period</div>
         <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.6 }}>
-          Export the <strong>Referrer Details</strong> report from Gentu filtered to a single quarter, then upload it here.
+          Export the <strong>Referrer Details</strong> report from Gentu filtered to 3 months, then upload it here. To replace everything at once, use <strong>Refresh all periods</strong> above.
         </div>
       </div>
 
       <div style={{ marginBottom: 14 }}>
-        <label style={{ fontSize: 12, color: 'var(--muted)', display: 'block', marginBottom: 5, fontWeight: 500 }}>Quarter period</label>
+        <label style={{ fontSize: 12, color: 'var(--muted)', display: 'block', marginBottom: 5, fontWeight: 500 }}>End month of the 3-month period</label>
         <input
           value={period}
-          onChange={e => setPeriod(e.target.value.toUpperCase())}
-          placeholder="e.g. 2026Q3"
+          onChange={e => setPeriod(e.target.value.trim())}
+          placeholder={`e.g. ${latestCompletePeriod()}`}
           style={{ padding: '8px 12px', fontSize: 14, border: '1px solid var(--border)', borderRadius: 7, width: '100%', background: 'var(--surface)', color: 'var(--text)', fontFamily: 'var(--font-mono)' }}
         />
-        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>Format: 2026Q1 / 2026Q2 / 2026Q3 / 2026Q4</div>
+        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>Format: YYYY-MM, the last month of the period. {BUCKET_RE.test(period) ? periodMonths(period) : `${latestCompletePeriod()} = ${periodMonths(latestCompletePeriod())}`}</div>
       </div>
 
       <div style={{ marginBottom: 18 }}>
@@ -201,9 +203,9 @@ function ManageTab({
 
   return (
     <div style={{ maxWidth: 560 }}>
-      <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 4 }}>Stored quarters</div>
+      <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 4 }}>Stored periods (rolling 3 months)</div>
       <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 18 }}>
-        {periods.length} quarter{periods.length !== 1 ? 's' : ''} in database
+        {periods.length} period{periods.length !== 1 ? 's' : ''} in database
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {periods.map(p => {
@@ -212,7 +214,7 @@ function ManageTab({
           const inc = rows.reduce((s, r) => s + r.income, 0)
           return (
             <div key={p} style={{ display: 'flex', alignItems: 'center', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 9, padding: '12px 16px', gap: 16 }}>
-              <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, fontSize: 14, minWidth: 70 }}>{p}</div>
+              <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, fontSize: 14, minWidth: 90 }}>{periodLabel(p, sortPeriods(periods).slice(-1)[0] ?? '')}<div style={{ fontSize: 11, fontWeight: 400, color: 'var(--muted)' }}>{periodMonths(p)}</div></div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 13, fontWeight: 500 }}>{refs} referrals · {fmt$(inc)}</div>
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>{rows.length} referrers · avg {fmt$(complexity(refs, inc))}/ref</div>
@@ -291,6 +293,8 @@ const fetchData = useCallback(async () => {
   useEffect(() => { fetchData() }, [fetchData])
 
   const sortedSelected = sortPeriods(selected)
+  const latestKey = sortPeriods(allPeriods).slice(-1)[0] ?? ''
+  const pl = (k: string) => periodLabel(k, latestKey)
   const currentSorts: SortOption[] = dashTab === 'practices' ? PRAC_SORTS : DENT_SORTS
   const currentSort = dashTab === 'practices' ? pracSort : dentSort
   const currentDir = dashTab === 'practices' ? pracDir : dentDir
@@ -339,7 +343,7 @@ const fetchData = useCallback(async () => {
 {(['dashboard', 'upload', 'manage', 'reviews', 'promo'] as const).map(t => (
   <button key={t} style={S.tabBtn(mainTab === t)} onClick={() => setMainTab(t)}>
     {t === 'dashboard' ? 'Dashboard'
-      : t === 'upload' ? '+ Upload quarter'
+      : t === 'upload' ? '+ Upload periods'
       : t === 'manage' ? 'Manage data'
       : t === 'reviews' ? 'Google Reviews'
       : 'Promo activity'}
@@ -397,7 +401,7 @@ const fetchData = useCallback(async () => {
                         }}
                         style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, padding: '13px 16px', borderLeft: `3px solid ${active ? 'var(--accent)' : 'transparent'}`, cursor: 'pointer' }}
                       >
-                        <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 4 }}>{p}</div>
+                        <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-mono)', marginBottom: 4 }} title={periodMonths(p)}>{pl(p)}</div>
                         <div style={{ fontSize: 19, fontWeight: 600 }}>{refs}</div>
                         <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 1 }}>{fmtK(inc)} · avg {fmt$(complexity(refs, inc))}</div>
                       </div>
@@ -407,7 +411,7 @@ const fetchData = useCallback(async () => {
 
                 {/* Period selector */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
-                  <span style={{ fontSize: 12, color: 'var(--muted)', marginRight: 2 }}>Quarters:</span>
+                  <span style={{ fontSize: 12, color: 'var(--muted)', marginRight: 2 }}>Periods (3 months):</span>
                   {allPeriods.map(p => (
                     <button
                       key={p}
@@ -426,7 +430,7 @@ const fetchData = useCallback(async () => {
                         fontWeight: selected.includes(p) ? 500 : 400,
                       }}
                     >
-                      {p}
+                      <span title={periodMonths(p)}>{pl(p)}</span>
                     </button>
                   ))}
                   <button
@@ -508,7 +512,7 @@ const fetchData = useCallback(async () => {
                             <th style={{ ...S.th, ...stickyCol(0, 40) }}>#</th>
                             <th style={{ ...S.th, ...stickyCol(40, 200) }}>Practice</th>
                             {sortedSelected.map(p => (
-                              <th key={p} style={{ ...S.th, textAlign: 'right', fontFamily: 'var(--font-mono)' }}>{p}</th>
+                              <th key={p} style={{ ...S.th, textAlign: 'right', fontFamily: 'var(--font-mono)' }} title={periodMonths(p)}>{pl(p)}</th>
                             ))}
                             <th style={{ ...S.th, textAlign: 'right', color: 'var(--accent-d)' }}>Total {ml}</th>
                             <th style={{ ...S.th, minWidth: 180 }}>Trend</th>
@@ -575,7 +579,7 @@ const fetchData = useCallback(async () => {
                             <th style={{ ...S.th, ...stickyCol(40, 180) }}>Dentist</th>
                             <th style={{ ...S.th, ...stickyCol(220, 150) }}>Practice</th>
                             {sortedSelected.map(p => (
-                              <th key={p} style={{ ...S.th, textAlign: 'right', fontFamily: 'var(--font-mono)' }}>{p}</th>
+                              <th key={p} style={{ ...S.th, textAlign: 'right', fontFamily: 'var(--font-mono)' }} title={periodMonths(p)}>{pl(p)}</th>
                             ))}
                             <th style={{ ...S.th, textAlign: 'right', color: 'var(--accent-d)' }}>Total {ml}</th>
                             <th style={{ ...S.th, minWidth: 180 }}>Trend</th>

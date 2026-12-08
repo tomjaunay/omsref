@@ -28,7 +28,7 @@ export default function GentuPullCard({ practiceId, onFocusBack }: { practiceId?
       <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>Pull from Gentu</div>
       <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.6, marginBottom: 12 }}>
         One-off setup: drag this button to your bookmarks bar. Then, in a logged-in Gentu tab, click the bookmark, run the
-        <strong> Referrer Details</strong> report for a quarter and export it. omsref opens a small window with the totals for you to confirm and save.
+        <strong> Referrer Details</strong> report for any 3-month range and export it. omsref opens a small window with the totals for you to confirm and save.
       </div>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <a ref={link} href="#" onClick={e => { e.preventDefault(); setShowHelp(true) }} draggable
@@ -46,9 +46,9 @@ export default function GentuPullCard({ practiceId, onFocusBack }: { practiceId?
           <ol style={{ margin: '0 0 8px', paddingLeft: 18 }}>
             <li>Show the bookmarks bar (Ctrl+Shift+B) and drag the green button onto it. Clicking it here does nothing.</li>
             <li>Open Gentu and log in. Click the bookmark: a small omsref window opens and Gentu shows a “watching for the export” note.</li>
-            <li>Run <b>Reports → Referral Report → Referrer Details</b> for one quarter and export the CSV as usual.</li>
-            <li>Check the quarter and totals in the omsref window, then click <b>Save</b>.</li>
-            <li><b>Full rebuild:</b> after that first export, click <b>Pull every quarter</b> on the Gentu note. It re-runs the same report for each quarter from Sept 2022 to the last complete quarter; review the list and click <b>Save all</b>. (Only possible when Gentu builds the export on its server; the note tells you if not.)</li>
+            <li>Run <b>Reports → Referral Report → Referrer Details</b> for any 3-month range and export the CSV as usual.</li>
+            <li>Check the period (end month) and totals in the omsref window, then click <b>Save</b>.</li>
+            <li><b>Full rebuild:</b> after that first export, click <b>Pull rolling 3-month periods</b> on the Gentu note and enter how many (e.g. 7). It re-runs the report for each rolling 3-month period ending last full month (labelled Current, Q-1, Q-2 in omsref); review the list and click <b>Replace all data</b>, which swaps everything in one step. (Only possible when Gentu builds the export on its server; the note tells you if not.)</li>
           </ol>
           Only the export file is captured; nothing else on the Gentu page is read, and the report is already totalled per referrer.
           Allow pop-ups for Gentu if the window doesn’t open. If the bookmark won’t run, paste this into the DevTools console (F12 → Console) on the Gentu tab instead:

@@ -1,22 +1,18 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
-import { parseGentuCSV } from '@/lib/data'
+import { parseGentuCSV, BUCKET_RE, latestCompletePeriod, periodMonths } from '@/lib/data'
 import { GENTU_ORIGIN, type GentuCsvMessage } from '@/lib/gentuBookmarklet'
 
 // Receiver window for the "Pull from Gentu" bookmarklet. Gets the Referrer Details
 // CSV from the Gentu tab via postMessage (or a dropped file), previews the totals,
 // and saves it as a quarter through /api/upload once the user confirms.
 
-function lastCompleteQuarter(d = new Date()): string {
-  const q = Math.floor(d.getMonth() / 3) // current quarter index 0–3
-  return q === 0 ? `${d.getFullYear() - 1}Q4` : `${d.getFullYear()}Q${q}`
-}
 const fmt$ = (n: number) => n.toLocaleString('en-AU', { style: 'currency', currency: 'AUD', maximumFractionDigits: 0 })
 
 export default function GentuReceive() {
   const [csv, setCsv] = useState<string | null>(null)
   const [how, setHow] = useState('')
-  const [period, setPeriod] = useState(lastCompleteQuarter())
+  const [period, setPeriod] = useState(latestCompletePeriod())
   const [existing, setExisting] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -69,7 +65,7 @@ export default function GentuReceive() {
     income: rows.reduce((s, r) => s + r.income, 0),
     practices: new Set(rows.map(r => r.practice).filter(Boolean)).size,
   } : null
-  const validPeriod = /^\d{4}Q[1-4]$/.test(period)
+  const validPeriod = BUCKET_RE.test(period)
   const replacing = existing.includes(period)
 
   async function save() {
@@ -103,26 +99,22 @@ export default function GentuReceive() {
   })
   const saveable = batchRows.filter(r => r.rows && r.rows.length)
 
+  // Replace-all: one transaction on the server deletes every existing period and inserts these.
   async function saveAll() {
-    const replacingN = saveable.filter(r => existing.includes(r.q)).length
-    if (!confirm(`Save ${saveable.length} quarters from Gentu?${replacingN ? ` ${replacingN} existing quarter(s) will be replaced.` : ''} Quarters not in this pull are left as they are.`)) return
-    setMsg(null)
-    let ok = 0
-    for (const r of saveable) {
-      setBatchSaving(r.q)
-      try {
-        const res = await fetch('/api/upload', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ period: r.q, csvText: batch[r.q].csv, practiceId }),
-        })
-        const d = await res.json().catch(() => ({}))
-        if (!res.ok) throw new Error(d.error ?? `HTTP ${res.status}`)
-        setBatchSaved(s => ({ ...s, [r.q]: 'saved' })); ok++
-      } catch (e) { setBatchSaved(s => ({ ...s, [r.q]: `failed: ${(e as Error).message}` })) }
-    }
+    if (!saveable.length) return
+    setMsg(null); setBatchSaving('all')
+    try {
+      const res = await fetch('/api/replace-periods', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ practiceId, periods: saveable.map(r => ({ period: r.q, csvText: batch[r.q].csv })) }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(d.error ?? `HTTP ${res.status}`)
+      setBatchSaved(Object.fromEntries(saveable.map(r => [r.q, 'saved'])))
+      setExisting(saveable.map(r => r.q))
+      setMsg({ type: 'success', text: `All referral data replaced with ${d.periods} periods (${d.rows} referrer rows). The previous data is kept in the import log. Reload omsref to see it.` })
+    } catch (e) { setMsg({ type: 'error', text: `${(e as Error).message}. Existing data is unchanged.` }) }
     setBatchSaving(null)
-    setExisting(e => [...new Set([...e, ...saveable.map(r => r.q)])])
-    setMsg({ type: ok === saveable.length ? 'success' : 'error', text: `${ok} of ${saveable.length} quarters saved. Reload omsref to see them.` })
   }
 
   function onDrop(f: File | undefined) {
@@ -137,7 +129,7 @@ export default function GentuReceive() {
       <h1 style={{ fontSize: 18, margin: '0 0 4px' }}>Pull from Gentu</h1>
       <div style={{ color: 'var(--muted, #777)', fontSize: 13, marginBottom: 16 }}>
         Keep this window open. In the Gentu tab, run <b>Reports → Referral Report → Referrer Details</b> and click export.
-        The CSV arrives here automatically. To rebuild every quarter, click <b>Pull every quarter</b> on the note in Gentu after the first export.
+        The CSV arrives here automatically. To rebuild every period, click <b>Pull rolling 3-month periods</b> on the note in Gentu after the first export.
       </div>
 
       {notGentu && (
@@ -170,10 +162,10 @@ export default function GentuReceive() {
           </table>
           <button onClick={saveAll} disabled={!batchDone || !saveable.length || !!batchSaving}
             style={{ marginTop: 12, width: '100%', padding: 10, fontWeight: 600, border: 'none', borderRadius: 8, cursor: 'pointer', background: 'var(--accent, #1a6b3c)', color: '#fff', opacity: !batchDone || !saveable.length || batchSaving ? 0.6 : 1 }}>
-            {batchSaving ? `Saving ${batchSaving}…` : `Save all ${saveable.length} quarters`}
+            {batchSaving ? 'Replacing…' : `Replace all data with ${saveable.length} periods`}
           </button>
           <div style={{ fontSize: 11, color: 'var(--muted, #777)', marginTop: 6 }}>
-            Quarters before Gentu (pre Sept 2022) aren&apos;t touched. Check a couple of totals against quarters you already have before saving.
+            Saving deletes ALL existing referral data for this practice and replaces it with these periods in one step (the old data is backed up in the import log).
           </div>
         </div>
       )}
@@ -207,11 +199,11 @@ export default function GentuReceive() {
               </div>
             ))}
           </div>
-          <label style={{ fontSize: 12, fontWeight: 500 }}>Quarter this export covers</label>
-          <input value={period} onChange={e => setPeriod(e.target.value.toUpperCase().trim())}
+          <label style={{ fontSize: 12, fontWeight: 500 }}>3-month period this export covers (end month)</label>
+          <input value={period} onChange={e => setPeriod(e.target.value.trim())}
             style={{ display: 'block', width: '100%', padding: '7px 10px', marginTop: 4, fontFamily: 'monospace', fontSize: 14, border: '1px solid var(--border, #ccc)', borderRadius: 6, boxSizing: 'border-box' }} />
           <div style={{ fontSize: 11, color: replacing ? '#a06000' : 'var(--muted, #777)', marginTop: 3 }}>
-            {!validPeriod ? 'Format: 2026Q3' : replacing ? `${period} already exists — saving replaces it.` : 'Check this matches the date range you ran in Gentu.'}
+            {!validPeriod ? 'Format: YYYY-MM (end month), e.g. 2026-11' : replacing ? `${periodMonths(period)} already exists — saving replaces it.` : `${periodMonths(period)}. Check this matches the date range you ran in Gentu.`}
           </div>
           <button onClick={save} disabled={saving || !validPeriod}
             style={{ marginTop: 12, width: '100%', padding: 10, fontWeight: 600, border: 'none', borderRadius: 8, cursor: 'pointer', background: 'var(--accent, #1a6b3c)', color: '#fff', opacity: saving || !validPeriod ? 0.6 : 1 }}>
