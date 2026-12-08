@@ -8,10 +8,11 @@ import { parseGentuCSV, BUCKET_RE, periodEndIndex, sortPeriods } from '@/lib/dat
 export async function POST(req: NextRequest) {
   try {
     const supabase = createServerSupabase()
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    // getUser() validates the token with Supabase (as the reviews/promo routes do), rather than trusting the cookie
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError || !user) return NextResponse.json({ error: 'Unauthorized: session expired, reload the page or log in again' }, { status: 401 })
 
-    const { data: profile } = await supabase.from('user_profiles').select('practice_id, role').eq('id', session.user.id).single()
+    const { data: profile } = await supabase.from('user_profiles').select('practice_id, role').eq('id', user.id).single()
     if (!profile || !['superadmin', 'admin'].includes(profile.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
     const body = await req.json() as { practiceId?: string; periods: { period: string; csvText: string }[] }
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { data, error } = await supabase.rpc('replace_referral_periods', {
-      p_practice: practiceId, p_user: session.user.id, p_periods: payload,
+      p_practice: practiceId, p_user: user.id, p_periods: payload,
     })
     if (error) throw error
     return NextResponse.json({ ok: true, periods: payload.length, rows: total, replaced: data?.replaced_periods ?? 0 })
