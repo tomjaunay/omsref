@@ -421,10 +421,11 @@ export function buildClaudeContext(
     .map(([key, d]) => ({ referrer: key.split('||')[0], ...d }))
     .sort((a, b) => b.totalRefs - a.totalRefs)
 
-  txt += `\nCOMPLETE REFERRER LIST (${allDents.length} referrers, sorted by total referrals; per-period figures are referrals/income):\n`
+  txt += `\nCOMPLETE REFERRER LIST (${allDents.length} referrers, sorted by total referrals). Format: Name (Practice) | total referrals, total income | referrals per period | income per period. Per-period lists follow the order: ${periods.join(', ')}\n`
   for (const d of allDents) {
-    const byQ = periods.map(p => `${p}:${d.byPeriod[p] ?? 0}/$${Math.round(d.incByPeriod[p] ?? 0)}`).join(' ')
-    txt += `${d.referrer} (${d.practice}): ${d.totalRefs} refs, $${Math.round(d.totalIncome).toLocaleString()} income, avg $${complexity(d.totalRefs, d.totalIncome)}/ref | ${byQ}\n`
+    const refs = periods.map(p => d.byPeriod[p] ?? 0).join(',')
+    const inc = periods.map(p => Math.round(d.incByPeriod[p] ?? 0)).join(',')
+    txt += `${d.referrer} (${d.practice}) | ${d.totalRefs}, $${Math.round(d.totalIncome)} | ${refs} | ${inc}\n`
   }
 
   const pracMap: Record<string, { totalRefs: number; totalIncome: number; inc: Record<string, number> }> = {}
@@ -444,7 +445,7 @@ export function buildClaudeContext(
 
   txt += `\nCOMPLETE PRACTICE LIST (${allPracs.length} practices):\n`
   for (const p of allPracs) {
-    txt += `${p.practice}: ${p.totalRefs} refs, $${Math.round(p.totalIncome).toLocaleString()} income, avg $${complexity(p.totalRefs, p.totalIncome)}/ref | income by period: ${periods.map(q => `${q}:$${Math.round(p.inc[q] ?? 0)}`).join(' ')}\n`
+    txt += `${p.practice} | ${p.totalRefs} refs, $${Math.round(p.totalIncome)} | income per period: ${periods.map(q => Math.round(p.inc[q] ?? 0)).join(',')}\n`
   }
 
   txt += `\nIMPORTANT: Only answer using the data above. Never invent referrer names or figures not present in this dataset.`
