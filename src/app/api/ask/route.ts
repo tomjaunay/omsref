@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         model: process.env.ASK_MODEL || 'claude-sonnet-5-5',
         max_tokens: 2000,
-        system: systemPrompt,
+        system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }],
         messages,
       }),
     })
