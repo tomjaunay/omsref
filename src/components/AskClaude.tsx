@@ -68,7 +68,7 @@ export default function AskClaude({ systemPrompt }: AskClaudeProps) {
         body: JSON.stringify({ messages: newHistory, systemPrompt }),
       })
       const data = await res.json()
-      const reply = data.reply ?? 'Sorry, I could not generate a response.'
+      const reply = data.reply || (data.error ? `Sorry, that failed: ${data.error}` : 'Sorry, I could not generate a response.')
       setHistory([...newHistory, { role: 'assistant', content: reply }])
       setMessages(prev => [
         ...prev.slice(0, -1),

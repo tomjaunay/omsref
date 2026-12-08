@@ -385,7 +385,7 @@ export function buildClaudeContext(
   if (periods.length === 0) return 'No referral data available yet.'
 
   let txt = `You are an analyst assistant for an Oral & Maxillofacial Surgery (OMFS) specialist practice in Sydney, Australia run by Dr Thomas Jaunay. You have been provided the COMPLETE referral dataset below — do not invent or estimate any figures, only use the data provided.\n\n`
-  txt += `AVAILABLE QUARTERS: ${periods.join(', ')}\n\nQUARTERLY SUMMARY:\n`
+  txt += `AVAILABLE PERIODS (rolling 3-month blocks, each keyed by its END month YYYY-MM, e.g. 2026-11 = Sep-Nov 2026; the newest is "Current"): ${periods.join(', ')}\n\nQUARTERLY SUMMARY:\n`
 
   for (const p of periods) {
     const rows = db[p] ?? []
@@ -397,7 +397,7 @@ export function buildClaudeContext(
   const dentMap: Record<string, {
     practice: string; specialty: string
     totalRefs: number; totalIncome: number
-    byPeriod: Record<string, number>
+    byPeriod: Record<string, number>; incByPeriod: Record<string, number>
   }> = {}
 
   for (const p of periods) {
@@ -407,12 +407,13 @@ export function buildClaudeContext(
       if (!dentMap[key]) {
         dentMap[key] = {
           practice: r.practice, specialty: r.specialty,
-          totalRefs: 0, totalIncome: 0, byPeriod: {},
+          totalRefs: 0, totalIncome: 0, byPeriod: {}, incByPeriod: {},
         }
       }
       dentMap[key].totalRefs += r.referrals
       dentMap[key].totalIncome += r.income
       dentMap[key].byPeriod[p] = (dentMap[key].byPeriod[p] ?? 0) + r.referrals
+      dentMap[key].incByPeriod[p] = (dentMap[key].incByPeriod[p] ?? 0) + r.income
     }
   }
 
@@ -420,19 +421,20 @@ export function buildClaudeContext(
     .map(([key, d]) => ({ referrer: key.split('||')[0], ...d }))
     .sort((a, b) => b.totalRefs - a.totalRefs)
 
-  txt += `\nCOMPLETE REFERRER LIST (${allDents.length} referrers, sorted by total referrals):\n`
+  txt += `\nCOMPLETE REFERRER LIST (${allDents.length} referrers, sorted by total referrals; per-period figures are referrals/income):\n`
   for (const d of allDents) {
-    const byQ = periods.map(p => `${p}:${d.byPeriod[p] ?? 0}`).join(' ')
+    const byQ = periods.map(p => `${p}:${d.byPeriod[p] ?? 0}/$${Math.round(d.incByPeriod[p] ?? 0)}`).join(' ')
     txt += `${d.referrer} (${d.practice}): ${d.totalRefs} refs, $${Math.round(d.totalIncome).toLocaleString()} income, avg $${complexity(d.totalRefs, d.totalIncome)}/ref | ${byQ}\n`
   }
 
-  const pracMap: Record<string, { totalRefs: number; totalIncome: number }> = {}
+  const pracMap: Record<string, { totalRefs: number; totalIncome: number; inc: Record<string, number> }> = {}
   for (const p of periods) {
     for (const r of db[p] ?? []) {
       if (!r.referrals) continue
-      if (!pracMap[r.practice]) pracMap[r.practice] = { totalRefs: 0, totalIncome: 0 }
+      if (!pracMap[r.practice]) pracMap[r.practice] = { totalRefs: 0, totalIncome: 0, inc: {} }
       pracMap[r.practice].totalRefs += r.referrals
       pracMap[r.practice].totalIncome += r.income
+      pracMap[r.practice].inc[p] = (pracMap[r.practice].inc[p] ?? 0) + r.income
     }
   }
 
@@ -442,7 +444,7 @@ export function buildClaudeContext(
 
   txt += `\nCOMPLETE PRACTICE LIST (${allPracs.length} practices):\n`
   for (const p of allPracs) {
-    txt += `${p.practice}: ${p.totalRefs} refs, $${Math.round(p.totalIncome).toLocaleString()} income, avg $${complexity(p.totalRefs, p.totalIncome)}/ref\n`
+    txt += `${p.practice}: ${p.totalRefs} refs, $${Math.round(p.totalIncome).toLocaleString()} income, avg $${complexity(p.totalRefs, p.totalIncome)}/ref | income by period: ${periods.map(q => `${q}:$${Math.round(p.inc[q] ?? 0)}`).join(' ')}\n`
   }
 
   txt += `\nIMPORTANT: Only answer using the data above. Never invent referrer names or figures not present in this dataset.`

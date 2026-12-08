@@ -1,5 +1,5 @@
 export const runtime = 'nodejs'
-export const maxDuration = 30
+export const maxDuration = 60
 
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -30,8 +30,8 @@ export async function POST(req: NextRequest) {
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 1000,
+        model: process.env.ASK_MODEL || 'claude-sonnet-5-5',
+        max_tokens: 2000,
         system: systemPrompt,
         messages,
       }),
@@ -45,6 +45,10 @@ export async function POST(req: NextRequest) {
         { error: data?.error?.message ?? 'Anthropic API error' },
         { status: 502 }
       )
+    }
+
+    if (data?.stop_reason === 'refusal') {
+      return NextResponse.json({ error: 'Claude declined to answer that question' }, { status: 502 })
     }
 
     const reply = (data.content as Array<{ type: string; text?: string }>)
