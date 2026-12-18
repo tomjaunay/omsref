@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabase } from '@/lib/auth'
+import { writtenReviewsByQuarter, codedReviews } from '@/lib/review-written'
 
 export async function POST(req: NextRequest) {
   try {
@@ -60,9 +61,15 @@ export async function POST(req: NextRequest) {
       ...(practiceThemes ?? []),
     ].filter(t => t.active).sort((a, b) => a.sort_order - b.sort_order)
 
+    const written = await writtenReviewsByQuarter(practiceId, scope)
+    const uploadsOut = (uploads ?? []).map(u => ({
+      ...u,
+      coded_reviews: codedReviews(u.source, u.review_count, u.period, written),
+    }))
+
     return NextResponse.json({
       scores: scores ?? [],
-      uploads: uploads ?? [],
+      uploads: uploadsOut,
       themes: merged,
     })
   } catch (err) {

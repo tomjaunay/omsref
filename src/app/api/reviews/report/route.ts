@@ -3,6 +3,7 @@ export const maxDuration = 30
 
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabase } from '@/lib/auth'
+import { writtenReviewsByQuarter, codedReviews } from '@/lib/review-written'
 
 export async function POST(req: NextRequest) {
   try {
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest) {
 
     const { data: uploads } = await supabase
       .from('review_uploads')
-      .select('period, review_count, avg_rating, positive_reviews, negative_reviews, net_sentiment, summary')
+      .select('period, source, review_count, avg_rating, positive_reviews, negative_reviews, net_sentiment, summary')
       .eq('practice_id', targetPracticeId)
       .eq('scope', scope)
       .in('period', periods)
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest) {
 
     const { data: scores } = await supabase
       .from('review_theme_scores')
-      .select('period, theme_code, positive_count, negative_count, net_sentiment, representative_quote')
+      .select('period, theme_code, positive_count, negative_count, neutral_count, net_sentiment, representative_quote')
       .eq('practice_id', targetPracticeId)
       .eq('scope', scope)
       .in('period', periods)
@@ -80,6 +81,20 @@ export async function POST(req: NextRequest) {
       if (net === 0) return '#c89a00'
       if (net > -5) return '#d4732a'
       return '#b33030'
+    }
+
+    const written = await writtenReviewsByQuarter(targetPracticeId, scope)
+    function codedFor(period: string): number {
+      const u = uploads?.find(x => x.period === period)
+      return u ? codedReviews(u.source, u.review_count, period, written) : 0
+    }
+    function mentionsOf(s: { positive_count: number; negative_count: number; neutral_count?: number | null }): number {
+      return s.positive_count + s.negative_count + (s.neutral_count ?? 0)
+    }
+    function sharePct(themeCode: string, period: string): number {
+      const sc = scores?.find(x => x.theme_code === themeCode && x.period === period)
+      const coded = codedFor(period)
+      return sc && coded > 0 ? Math.round((mentionsOf(sc) / coded) * 100) : 0
     }
 
     function getScore(themeCode: string, period: string) {
@@ -151,14 +166,15 @@ export async function POST(req: NextRequest) {
   </div>
 
   <!-- Theme scores table — all selected periods -->
-  <div class="section-title">Theme Scores Across Selected Periods</div>
+  <div class="section-title">Share of Written Reviews Mentioning Each Theme</div>
+  <div style="font-size: 9px; color: #7a7870; margin: -6px 0 8px;">Percentage of written reviews in each quarter that mention the theme, so quarters with different review counts can be compared. Green = mentions positive, red = negative outweighs positive.</div>
   <table>
     <thead>
       <tr>
         <th style="min-width: 120px;">Theme</th>
         ${sortedPeriods.map(p => {
           const u = getUpload(p)
-          return `<th class="num">${p}${u ? `<br><span style="font-weight:400;font-size:8px;">${u.review_count} reviews</span>` : ''}</th>`
+          return `<th class="num">${p}${u ? `<br><span style="font-weight:400;font-size:8px;">${u.review_count} reviews${codedFor(p) !== u.review_count ? `<br>${codedFor(p)} written` : ''}</span>` : ''}</th>`
         }).join('')}
         <th>Representative quote</th>
       </tr>
@@ -173,8 +189,10 @@ export async function POST(req: NextRequest) {
           ${sortedPeriods.map(p => {
             const score = getScore(theme.code, p)
             if (!score) return `<td class="num" style="color:#ccc;">—</td>`
-            const net = score.net_sentiment
-            return `<td class="num" style="color:${netColor(net)}">${net > 0 ? '+' : ''}${net}</td>`
+            const mentions = mentionsOf(score)
+            const coded = codedFor(p)
+            const col = mentions === 0 ? '#9a9a94' : score.negative_count > score.positive_count ? '#b33030' : score.negative_count > 0 ? '#d4732a' : '#1a7a35'
+            return `<td class="num" style="color:${col}">${coded > 0 ? Math.round((mentions / coded) * 100) + '%' : '—'}<br><span style="font-weight:400;font-size:8px;color:#7a7870;">${mentions} of ${coded}</span></td>`
           }).join('')}
           <td class="quote">${bestQuote ? `"${bestQuote}"` : '—'}</td>
         </tr>`
@@ -186,17 +204,16 @@ export async function POST(req: NextRequest) {
   <div class="section-title">Trend Highlights</div>
   <div style="font-size: 10px; line-height: 2; color: #1a1a18; margin-bottom: 28px;">
     ${themes.map(theme => {
-      const vals = sortedPeriods.map(p => getScore(theme.code, p)?.net_sentiment ?? 0)
-      const nonZero = vals.filter(v => v !== 0)
-      if (nonZero.length < 2) return ''
-      const first = nonZero[0]
-      const last = nonZero[nonZero.length - 1]
+      const withData = sortedPeriods.filter(p => getScore(theme.code, p) && codedFor(p) > 0)
+      if (withData.length < 2) return ''
+      const first = sharePct(theme.code, withData[0])
+      const last = sharePct(theme.code, withData[withData.length - 1])
       const diff = last - first
-      if (Math.abs(diff) < 2) return ''
-      const direction = diff > 0 ? '▲ improving' : '▼ declining'
+      if (Math.abs(diff) < 10) return ''
+      const direction = diff > 0 ? '▲ mentioned more' : '▼ mentioned less'
       const color = diff > 0 ? '#1a7a35' : '#b33030'
       return `<span style="display:inline-block; margin-right:24px; margin-bottom:4px;">
-        <strong>${theme.label}:</strong> <span style="color:${color}">${direction}</span> (${first > 0 ? '+' : ''}${first} → ${last > 0 ? '+' : ''}${last})
+        <strong>${theme.label}:</strong> <span style="color:${color}">${direction}</span> (${first}% → ${last}% of reviews)
       </span>`
     }).filter(Boolean).join('')}
   </div>

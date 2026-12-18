@@ -34,6 +34,7 @@ interface UploadRecord {
   negative_reviews?: number
   net_sentiment?: number
   summary?: string | null
+  coded_reviews?: number
 }
 
 interface ReviewsTabProps {
@@ -364,6 +365,8 @@ export default function ReviewsTab({ practiceId }: ReviewsTabProps) {
   const [selectedPeriods, setSelectedPeriods] = useState<string[]>([])
   const [hoveredTheme, setHoveredTheme] = useState<string | null>(null)
   const [showCodebook, setShowCodebook] = useState(false)
+  // Theme table metric: share of written reviews mentioning the theme, or net sentiment count
+  const [metric, setMetric] = useState<'share' | 'net'>('share')
 
   // Upload state
   const [uploadMode, setUploadMode] = useState<'csv' | 'paste' | 'screenshot'>('screenshot')
@@ -759,6 +762,21 @@ async function generateReport() {
     </div>
   )
 })()}
+              {/* Metric toggle */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 12, color: 'var(--muted)' }}>
+                <span>Show:</span>
+                {([['share', '% of reviews mentioning'], ['net', 'Net sentiment (count)']] as const).map(([k, label]) => (
+                  <button key={k} onClick={() => setMetric(k)}
+                    style={{
+                      padding: '4px 12px', fontSize: 12, borderRadius: 6, cursor: 'pointer',
+                      border: '1px solid var(--border)',
+                      background: metric === k ? 'var(--accent-l)' : 'transparent',
+                      color: metric === k ? 'var(--accent-d)' : 'var(--text)',
+                      fontWeight: metric === k ? 600 : 400,
+                    }}>{label}</button>
+                ))}
+                {metric === 'share' && <span style={{ fontSize: 11 }}>of written reviews in each quarter</span>}
+              </div>
               {/* Theme table */}
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
@@ -775,6 +793,7 @@ async function generateReport() {
                             {u && (
                               <div style={{ fontSize: 10, fontWeight: 400, marginTop: 1 }}>
                                 {u.review_count} reviews{u?.avg_rating != null ? ` · ${u.avg_rating}★` : ''}
+                                {metric === 'share' && u.coded_reviews != null && u.coded_reviews !== u.review_count && <div>{u.coded_reviews} written</div>}
                               </div>
                             )}
                           </th>
@@ -787,7 +806,12 @@ async function generateReport() {
                   </thead>
                   <tbody>
                     {activeThemes.map(theme => {
-                      const vals = sortedSelected.map(p => getScore(theme.code, p)?.net_sentiment ?? 0)
+                      const vals = sortedSelected.map(p => {
+                        const sc = getScore(theme.code, p)
+                        if (metric === 'net') return sc?.net_sentiment ?? 0
+                        const coded = uploads.find(x => x.period === p)?.coded_reviews ?? 0
+                        return sc && coded > 0 ? ((sc.positive_count + sc.negative_count + sc.neutral_count) / coded) * 100 : 0
+                      })
                       const hasData = sortedSelected.some(p => getScore(theme.code, p) !== undefined)
                       return (
                         <tr
@@ -806,7 +830,34 @@ async function generateReport() {
                               <td key={p} style={{ padding: '10px', textAlign: 'center', color: 'var(--muted)', fontSize: 12 }}>—</td>
                             )
                             const net = score.net_sentiment
-                            const col = sentimentColor(net)
+                            const mentions = score.positive_count + score.negative_count + score.neutral_count
+                            const coded = uploads.find(x => x.period === p)?.coded_reviews ?? 0
+                            const pct = coded > 0 ? Math.round((mentions / coded) * 100) : 0
+                            const shareCol = mentions === 0 ? '#9a9a94'
+                              : score.negative_count > score.positive_count ? '#b33030'
+                              : score.negative_count > 0 ? '#d4732a'
+                              : '#1a7a35'
+                            const col = metric === 'share' ? shareCol : sentimentColor(net)
+                            if (metric === 'share') return (
+                              <td key={p} style={{ padding: '10px', textAlign: 'center', verticalAlign: 'top' }}>
+                                <div style={{ fontSize: 18, fontWeight: 700, color: col, lineHeight: 1 }}>
+                                  {coded > 0 ? `${pct}%` : '—'}
+                                </div>
+                                <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 3 }}>
+                                  {mentions} of {coded}{mentions > 0 ? ` · +${score.positive_count} / −${score.negative_count}` : ''}
+                                </div>
+                                {score.representative_quote && (
+                                  <div style={{
+                                    fontSize: 10, color: 'var(--muted)', fontStyle: 'italic',
+                                    marginTop: 5, maxWidth: 130, margin: '5px auto 0', lineHeight: 1.4,
+                                    opacity: hoveredTheme === theme.code ? 1 : 0,
+                                    transition: 'opacity 0.15s',
+                                  }}>
+                                    &ldquo;{score.representative_quote}&rdquo;
+                                  </div>
+                                )}
+                              </td>
+                            )
                             return (
                               <td key={p} style={{ padding: '10px', textAlign: 'center', verticalAlign: 'top' }}>
                                 <div style={{ fontSize: 18, fontWeight: 700, color: col, lineHeight: 1 }}>
