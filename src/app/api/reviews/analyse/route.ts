@@ -211,20 +211,25 @@ Return exactly this JSON structure:
     })
 
     // Delete existing scores for this period then insert fresh
-    await supabase
+    // Writes use the service client (the caller was verified as admin above and the
+    // practice id comes from their profile), and every error is surfaced: a silently
+    // failed delete/upsert left old scores and the old review count in place.
+    const writer = serviceSupabase()
+    const { error: deleteError } = await writer
       .from('review_theme_scores')
       .delete()
       .eq('practice_id', targetPracticeId)
       .eq('period', period)
       .eq('scope', scope)
+    if (deleteError) throw new Error('Could not clear old scores: ' + deleteError.message)
 
-    const { error: insertError } = await supabase
+    const { error: insertError } = await writer
       .from('review_theme_scores')
       .insert(scores)
-    if (insertError) throw insertError
+    if (insertError) throw new Error('Could not save scores: ' + insertError.message)
 
     // Upsert upload record with overall metrics
-    await supabase
+    const { error: uploadError } = await writer
       .from('review_uploads')
       .upsert({
         practice_id: targetPracticeId,
@@ -239,6 +244,7 @@ Return exactly this JSON structure:
         net_sentiment: result.overall?.net_sentiment ?? 0,
         summary: result.summary ?? null,
       }, { onConflict: 'practice_id,period,scope' })
+    if (uploadError) throw new Error('Could not save analysis summary: ' + uploadError.message)
 
     return NextResponse.json({
       ok: true,
