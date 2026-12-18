@@ -1,6 +1,7 @@
 export const runtime = 'nodejs'
 export const maxDuration = 60
 
+import { CLAUDE_MODEL } from '@/lib/claude-model'
 import { NextRequest, NextResponse } from 'next/server'
 
 interface Message {
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
-        model: process.env.ASK_MODEL || 'claude-sonnet-5-5',
+        model: process.env.ASK_MODEL || CLAUDE_MODEL,
         max_tokens: 2000,
         system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }],
         messages,
