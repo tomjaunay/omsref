@@ -1,3 +1,4 @@
+import { CLAUDE_MODEL } from '@/lib/claude-model'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabase } from '@/lib/auth'
 import { serviceSupabase } from '@/lib/gbp'
@@ -162,7 +163,7 @@ Return exactly this JSON structure:
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
+        model: CLAUDE_MODEL,
         max_tokens: 2000,
         system: systemPrompt,
         messages: [{ role: 'user', content: userPrompt }],
