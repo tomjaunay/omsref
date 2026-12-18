@@ -1,3 +1,4 @@
+import { CLAUDE_MODEL } from '@/lib/claude-model'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabase } from '@/lib/auth'
 
@@ -128,7 +129,7 @@ export async function POST(req: NextRequest) {
           'anthropic-version': '2023-06-01',
         },
         body: JSON.stringify({
-          model: 'claude-sonnet-4-5',
+          model: CLAUDE_MODEL,
           max_tokens: 500,
           messages: [{ role: 'user', content: mappingPrompt }],
         }),

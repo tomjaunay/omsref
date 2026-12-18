@@ -6,6 +6,7 @@
 //  • nothing that amplifies the review as a testimonial or creates expectations; no offers or incentives
 //  • negative / mixed → one neutral line + invitation to contact the practice offline
 //  • a human approves every reply; the checker runs again on the final text before posting
+import { CLAUDE_MODEL } from './claude-model'
 import { type SupabaseClient } from '@supabase/supabase-js'
 import { accessTokenFor, serviceSupabase } from './gbp'
 
@@ -190,7 +191,7 @@ ${review.text.slice(0, 4000)}
       'anthropic-version': '2023-06-01',
     },
     body: JSON.stringify({
-      model: 'claude-sonnet-4-5',
+      model: CLAUDE_MODEL,
       max_tokens: 500,
       system: SYSTEM,
       messages: [{ role: 'user', content: user }],
