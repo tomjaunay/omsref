@@ -84,14 +84,23 @@ export const fmtK = (v: number) =>
 export const complexity = (refs: number, inc: number) =>
   refs > 0 ? Math.round(inc / refs) : 0
 
+// Chronological order for period keys. Accepts quarter keys (2026Q3, placed at the quarter's
+// end month) and month keys (2026-08). Unrecognised keys sort first so a malformed import is visible
+// rather than silently scrambling the order (and the "latest period" used by the trend stats).
+export function periodValue(s: string): number {
+  let m = s.match(/^(\d{4})Q([1-4])$/)
+  if (m) return parseInt(m[1]) * 100 + parseInt(m[2]) * 3
+  m = s.match(/^(\d{4})-(0[1-9]|1[0-2])$/)
+  if (m) return parseInt(m[1]) * 100 + parseInt(m[2])
+  return -1
+}
+
+export function isValidPeriod(s: string): boolean {
+  return periodValue(s) > 0
+}
+
 export function sortPeriods(arr: string[]): string[] {
-  return [...arr].sort((a, b) => {
-    const pv = (s: string) => {
-      const m = s.match(/^(\d{4})Q([1-4])$/)
-      return m ? parseInt(m[1]) * 10 + parseInt(m[2]) : 0
-    }
-    return pv(a) - pv(b)
-  })
+  return [...arr].sort((a, b) => periodValue(a) - periodValue(b) || a.localeCompare(b))
 }
 
 export function metricVal(metric: Metric, refs: number, inc: number): number {

@@ -12,7 +12,7 @@ import { createBrowserSupabase } from '@/lib/supabase'
 import {
   type RawRow, type Metric, type DashTab, type SortDir, type SortOption,
   PRAC_SORTS, DENT_SORTS, TREND_BANDS,
-  fmt$, fmtK, complexity, sortPeriods,
+  fmt$, fmtK, complexity, sortPeriods, isValidPeriod,
   buildPracticeTable, buildDentistTable,
   metricVal, metricFmt, metricLabel,
   buildClaudeContext,
@@ -74,7 +74,7 @@ function UploadTab({
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const valid = /^\d{4}Q[1-4]$/.test(period) && !!file
+  const valid = isValidPeriod(period) && !!file
 
   async function doUpload() {
     if (!valid) return
@@ -111,14 +111,14 @@ function UploadTab({
       </div>
 
       <div style={{ marginBottom: 14 }}>
-        <label style={{ fontSize: 12, color: 'var(--muted)', display: 'block', marginBottom: 5, fontWeight: 500 }}>Quarter period</label>
+        <label style={{ fontSize: 12, color: 'var(--muted)', display: 'block', marginBottom: 5, fontWeight: 500 }}>Period</label>
         <input
           value={period}
           onChange={e => setPeriod(e.target.value.toUpperCase())}
-          placeholder="e.g. 2026Q3"
+          placeholder="e.g. 2026Q3 or 2026-08"
           style={{ padding: '8px 12px', fontSize: 14, border: '1px solid var(--border)', borderRadius: 7, width: '100%', background: 'var(--surface)', color: 'var(--text)', fontFamily: 'var(--font-mono)' }}
         />
-        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>Format: 2026Q1 / 2026Q2 / 2026Q3 / 2026Q4</div>
+        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>Format: quarter (2026Q1–2026Q4) or month (2026-08)</div>
       </div>
 
       <div style={{ marginBottom: 18 }}>
