@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabase } from '@/lib/auth'
-import { parseGentuCSV } from '@/lib/data'
+import { parseGentuCSV, isValidPeriod } from '@/lib/data'
 
 export async function POST(req: NextRequest) {
   try {
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
       ? body.practiceId
       : profile.practice_id
 
-    if (!period || !/^\d{4}Q[1-4]$/.test(period)) {
+    if (!period || !isValidPeriod(period)) {
       return NextResponse.json({ error: 'Invalid period format' }, { status: 400 })
     }
 
