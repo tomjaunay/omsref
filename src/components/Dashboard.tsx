@@ -362,7 +362,7 @@ const fetchData = useCallback(async () => {
         </div>
       )}
 
-      <div style={{ maxWidth: 1100, margin: '0 auto', padding: '22px 24px' }}>
+      <div style={{ width: '100%', boxSizing: 'border-box', padding: '22px 24px' }}>
 
         {/* Ask Claude — always visible */}
         <AskClaude systemPrompt={claudeContext} />
@@ -535,7 +535,7 @@ const fetchData = useCallback(async () => {
                                 <td style={{ ...S.tdNum, fontWeight: 600 }}>{metricFmt(metric, tot)}</td>
                                 <td style={{ ...S.td, minWidth: 200 }}>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                                    <Sparkline vals={vals} />
+                                    <div style={{ flexShrink: 0 }}><Sparkline vals={vals} /></div>
                                     <ChangePill vals={vals} />
                                   </div>
                                 </td>
@@ -567,7 +567,7 @@ const fetchData = useCallback(async () => {
                             <col key={p} style={{ width: 70 }} />
                           ))}
                           <col style={{ width: 100 }} />
-                          <col style={{ width: 200 }} />
+                          <col style={{ width: 300 }} />
                         </colgroup>
                         <thead>
                           <tr>
@@ -607,7 +607,7 @@ const fetchData = useCallback(async () => {
                                 <td style={{ ...S.tdNum, fontWeight: 600 }}>{metricFmt(metric, tot)}</td>
                                 <td style={{ ...S.td, minWidth: 200 }}>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                                    <Sparkline vals={vals} />
+                                    <div style={{ flexShrink: 0 }}><Sparkline vals={vals} /></div>
                                     <ChangePill vals={vals} />
                                   </div>
                                 </td>
